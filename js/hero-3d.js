@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const host = document.getElementById('hero-visual');
-  const eligible = () => innerWidth >= 640 && !(navigator.deviceMemory <= 2 || navigator.hardwareConcurrency <= 2);
+  const eligible = () => !(navigator.deviceMemory <= 1 || navigator.hardwareConcurrency <= 1);
   if (!host || !eligible() || !window.IntersectionObserver || !window.ResizeObserver) return;
 
   const paper = '#f7f8f7', ink = '#16181C', cyan = '#35C8D8';
@@ -61,11 +61,13 @@
   }
 
   function start(T) {
-    const renderer = new T.WebGLRenderer({ antialias: true, alpha: true });
+    const mobile = matchMedia('(max-width: 48rem), (pointer: coarse)').matches;
+    const renderer = new T.WebGLRenderer({ antialias: !mobile, alpha: true });
     const canvas = renderer.domElement;
     const events = new AbortController();
     let visibility, resize, frame = 0, stopped = false;
     function fallback() {
+      if (stopped) return;
       stopped = true;
       cancelAnimationFrame(frame);
       visibility?.disconnect();
@@ -143,6 +145,14 @@
         targetX = ((event.clientY - bounds.top) / bounds.height - 0.5) * 0.16;
       }, { signal: events.signal });
       host.addEventListener('pointerleave', center, { signal: events.signal });
+      function parallax() {
+        if (!visible || mouse.matches || reduced.matches) return;
+        targetY = 0;
+        const bounds = host.getBoundingClientRect();
+        targetX = T.MathUtils.clamp((bounds.top + bounds.height / 2) / innerHeight - 0.5, -0.5, 0.5) * 0.08;
+      }
+      mouse.addEventListener('change', () => { center(); parallax(); }, { signal: events.signal });
+      window.addEventListener('scroll', parallax, { passive: true, signal: events.signal });
       function schedule() {
         if (visible && !stopped && !frame) frame = requestAnimationFrame(draw);
       }
@@ -167,7 +177,7 @@
           // Positive X folds the upright display forward onto the keyboard.
           hinge.rotation.x = T.MathUtils.degToRad(75 - 87 * p);
           body.rotation.x = still ? 0 : tiltX;
-          body.rotation.y = -0.28 - 0.14 * (1 - p) + (still ? 0 : tiltY + 0.027 * Math.sin(elapsed * 0.55));
+          body.rotation.y = -0.28 - 0.14 * (1 - p) + (still ? 0 : tiltY + (mouse.matches ? 0.027 : 0.055) * Math.sin(elapsed * 0.55));
           body.position.y = -0.18 * (1 - p) + (still ? 0 : 0.035 * Math.sin(elapsed * 1.1));
           canvas.style.opacity = String(p);
           renderer.render(scene, camera);
@@ -179,7 +189,7 @@
           if (!still) schedule();
         } catch { fallback(); }
       }
-      renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+      renderer.setPixelRatio(Math.min(devicePixelRatio, mobile ? 1.5 : 2));
       function fit() {
         const w = host.clientWidth, h = host.clientHeight;
         if (!w || !h) return;
@@ -191,11 +201,11 @@
       fit();
       resize = new ResizeObserver(fit);
       resize.observe(host);
-      reduced.addEventListener('change', () => { center(); previous = null; schedule(); }, { signal: events.signal });
+      reduced.addEventListener('change', () => { center(); parallax(); previous = null; schedule(); }, { signal: events.signal });
       visibility = new IntersectionObserver(([entry]) => {
         visible = entry.isIntersecting;
         previous = null;
-        if (visible) schedule();
+        if (visible) { parallax(); schedule(); }
         else { cancelAnimationFrame(frame); frame = 0; center(); }
       });
       visibility.observe(host);
